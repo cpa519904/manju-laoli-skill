@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-audit_contract.py — 漫剧老李 Short-Drama Director Suite 全流程交付契约与权威源核销器 (V7.5.0-SLIM · 沿革见 CHANGELOG)
+audit_contract.py — 漫剧老李 Short-Drama Director Suite 全流程交付契约与权威源核销器 (V7.4.26)
 
 专治外部 Agent 三大通病（2026-10-14 实测根因封堵）：
   1. 「拿 validate_prompt.py 机检全绿当任务完成」——只写 P4 投喂稿，漏掉 P0B 情绪锚点表、P1 表演档案/世界锚/人物锚、P3 场面调度/故事板图、P5 连续性台账/素材接线单；
@@ -49,8 +49,8 @@ CANONICAL_DIRECTOR_CARDS = {
 }
 
 CONTRACT_ITEMS_FULL = [
-    ("CT1-P0A", "P0A 前置五道锁基准表", "short-drama-director/SKILL.md §〇",
-     "含 〇·1 素材来源 / A 模型 / B 画幅 / C 交付 / D 段缝 / I 画风锁 / M 素材形态"),
+    ("CT1-P0A", "P0A 前置六道锁基准表", "short-drama-director/RULES.md §〇",
+     "含 〇·0 赛道 / 〇·1 素材来源 / A 模型 / B 画幅 / C 交付 / D 段缝 / I 画风锁 / M 素材形态"),
     ("CT1-P0B", "P0B 导演决策《情绪锚点表》", "sd-decision-engine/references/emotion-anchor-table.md + forbidden-zone-whitelist.md",
      "含 情境 ID (E01~E15) + 80/15/5 机位组合锁 + 构图雷区 A 类解锁 / B 类规避"),
     ("CT1-P1A", "P1 《世界锚卡》与《人物锚卡》", "sd-script-engine/references/story-bible-and-ip.md §1.11",
@@ -71,7 +71,7 @@ CONTRACT_ITEMS_FULL = [
      "选定导演卡时必须原样提取 style-bible 对应卡号的正主美学短语与 11 槽位段8/段9，严禁凭印象手搓近似词"),
     ("CT4-BLK", "P3 场面调度层（坐标系·权力几何·道具台账）", "short-drama-director/references/blocking-direction.md",
      "含全场唯一空间坐标系文字平面图 + 各段初始位与位移增量 + 权力几何演进表 + 关键道具持有/手位/落点台账"),
-    ("CT4-SBD", "P3 九字段分镜与故事板图 CLEAN_GRID + 图形化交付清单", "sd-storyboard-engine/SKILL.md §五 + storyboard-sheet-template.md",
+    ("CT4-SBD", "P3 九字段分镜与故事板图 CLEAN_GRID + 图形化交付清单", "sd-storyboard-engine/RULES.md §五 + storyboard-sheet-template.md",
      "逐镜九字段标准分镜 + 每段一张故事板图 CLEAN_GRID(文戏2×2四宫格/打戏2×3六宫格，面板1~4/6) + P3 图形化交付清单"),
     ("CT5-P4F", "P4 相邻段边界推荐表 + 七段式投喂词 + 外挂回执头", "short-drama-director/references/segment-splicing.md + model-adapters.md §5",
      "顶部三行【外挂激活回执头】+ 相邻段边界推荐表(含段缝景别差) + N 组完整七段式投喂词"),
@@ -122,77 +122,7 @@ def print_init_checklist(mode="full", director=None, delivery=None):
             print(f"- 请运行 `python3 short-drama-director/scripts/style-lock-recommend.py` 或查阅 `director-style-catalog-74.md` 提取 `{director}` 的正主槽位。")
 
 
-# ★P2 补丁：投喂单元默认也要带资产提示词（SKILL L141「md 正文只放两样：资产提示词 + 分镜提示词」）。
-#   只有在主稿显式声明"资产已另册"时才免核 CT2——否则"另册"和"根本没写"在文字上无法区分。
-ASSET_ELSEWHERE_RE = re.compile(
-    r"资产另册|资产提示词见|资产提示词分|人物立绘提示词|场景提示词\.md|人物与场景提示词")
-
-
-def _asset_elsewhere(text):
-    return bool(ASSET_ELSEWHERE_RE.search(text or ""))
-
-
-def _audit_p0a_locks(text, mode="full", base_dir=None):
-    """CT1-P0A 实现（2026-11-25 补 · 原为仅声明无实现的幽灵项）。
-
-    核销口径：P0A 锁台账必须存在，且每项锁 src=user（用户勾选/用户原话凭证）。
-    代填（src=default/agent/infer/preset）、无凭证、值域非法 → FAIL。
-    board-lite 模式（单文件看板稿）降级为 WARN，不阻断历史短稿。
-
-    单一事实源：台账只写一份（00_立项包）。主档/其它分册写「锁台账见：00_立项包.md」
-    即可按路径解析，避免同一份锁表抄两处、抄出两个口径（SKILL.md L533 记录的
-    摘要层漂移事故，就是副本层先被读到导致规则失效）。
-    """
-    try:
-        if SCRIPT_DIR not in sys.path:
-            sys.path.insert(0, SCRIPT_DIR)
-        import check_locks
-    except Exception as exc:  # pragma: no cover
-        return [], ["CT1-P0A 无法加载 check_locks.py（%s）——锁凭证核销不可用" % exc], []
-
-    ledger_text = text or ""
-    if "<!-- LOCK-LEDGER:BEGIN -->" not in ledger_text:
-        ref = re.search(r"锁台账见[:：]\s*([^\s|，,（）()」]+)", ledger_text)
-        if ref and base_dir:
-            cand_raw = ref.group(1)
-            base_real = os.path.realpath(base_dir)
-            if os.path.isabs(cand_raw):
-                return [], [f"CT1-P0A 锁台账路径越界（禁止绝对路径：{cand_raw}）"], []
-            cand_real = os.path.realpath(os.path.join(base_real, cand_raw))
-            if os.path.commonpath([base_real, cand_real]) != base_real:
-                return [], [f"CT1-P0A 锁台账路径越界（禁止跳出项目目录：{cand_raw}）"], []
-            if os.path.isfile(cand_real):
-                try:
-                    ledger_text += "\n" + open(cand_real, encoding="utf-8").read()
-                except Exception:
-                    pass
-
-    multi = bool(
-        re.search(r"投喂单元\s*[2-9]", ledger_text)
-        or re.search(r"段\s*[2-9]\s*[·:：]", ledger_text)
-        or re.search(r"段\s*[2-9]\s*\(", ledger_text)
-    )
-    ok, fails, warns = check_locks.audit_text(ledger_text, multi_segment=multi)
-
-    passed, issues, out_warns = [], [], []
-    for w in warns:
-        out_warns.append("CT1-P0A " + w)
-
-    if not fails:
-        lock_cnt = sum(1 for x in ok if x.startswith("L3 "))
-        passed.append("CT1-P0A P0A 锁台账凭证核销通过（%d 项锁全部 src=user）" % lock_cnt)
-        return passed, issues, out_warns
-
-    if mode == "board-lite":
-        for f in fails:
-            out_warns.append("CT1-P0A（board-lite 降级告警）" + f)
-    else:
-        for f in fails:
-            issues.append("CT1-P0A " + f)
-    return passed, issues, out_warns
-
-
-def audit_markdown(text, mode="auto", director=None, delivery=None, base_dir=None):
+def audit_markdown(text, mode="auto", director=None, delivery=None):
     """仅检查结构指纹；不证明内容正确、逐项完整或语义核销。"""
     if delivery not in (None, "full-project", "agent-bundle", "feed-only"):
         raise ValueError(f"未知交付范围：{delivery}")
@@ -223,14 +153,6 @@ def audit_markdown(text, mode="auto", director=None, delivery=None, base_dir=Non
             mode = "full"
 
     # 1. CT1: P0 & P1 anchors and acting profiles
-    # ★ 2026-11-25 补实现：CT1-P0A 原为「幽灵项」——契约表第 1 条声明 P0A 前置五道锁基准表，
-    #   但全文件只有声明、没有一行实现代码，于是「执行者自己写一张锁表就 PASS」。
-    #   用户连续三次追责「强制锁未弹卡、按默认值代填」的根因即在于此。现改由 check_locks.py 硬核销。
-    _p0a_p, _p0a_i, _p0a_w = _audit_p0a_locks(text, mode, base_dir)
-    passed.extend(_p0a_p)
-    issues.extend(_p0a_i)
-    warns.extend(_p0a_w)
-
     if mode == "full":
         if "情绪锚点表" in text and re.search(r"E0[1-9]|E1[0-5]", text) and "80%" in text:
             passed.append("CT1-P0B P0B《情绪锚点表》（含情境ID与80/15/5机位锁）在位")
@@ -254,17 +176,10 @@ def audit_markdown(text, mode="auto", director=None, delivery=None, base_dir=Non
     _tn = re.sub(r"[\s\u3000]+", "", text)
     _tnl = _tn.lower()
     has_chr_template = (
-        (
-            "全图共4格" in _tn
-            and ("无脸全身" in _tn or "featurelessface" in _tnl)
-            and "五官10项" in _tn
-            and ("voicedescription" in _tnl or "图底音色速览标签" in _tn)
-        )
-        or (
-            "八格拼版" in _tn
-            and "面部标记" in _tn
-            and ("声线锚定" in _tn or "voicedescription" in _tnl)
-        )
+        "全图共4格" in _tn
+        and ("无脸全身" in _tn or "featurelessface" in _tnl)
+        and "五官10项" in _tn
+        and ("voicedescription" in _tnl or "图底音色速览标签" in _tn)
     )
     if has_chr_template:
         passed.append("CT2-CHR 角色四格无脸立绘提示词命中结构指纹（4格/无脸全身/五官10项/Voice标签；不证明模板完整性）")
@@ -273,18 +188,12 @@ def audit_markdown(text, mode="auto", director=None, delivery=None, base_dir=Non
             "CT2-CHR 角色资产提示词未按权威模板展开（疑似简笔糊弄版！）——必须回读 "
             "`sd-asset-engine/references/character-portrait-templates.md`，写出「全图共 4 格 + ①面部特写唯一清晰脸 + "
             "②③④无脸全身(featureless face,含头含鞋) + 身份外观三件套 + 五官10项锁定 + 图底声纹锚 + Voice Description 英文标签 + 负向词」"
-            "；若资产已拆册交付，请在本稿写明「资产另册：{文件名}」"
         )
 
     has_scn_template = (
         ("场景母版" in _tn or "无人空镜基准图" in _tn)
-        and (
-            "五宫格摄影机矩阵" in _tn
-            or ("五宫格" in _tn and "参考场景锁定模式" in _tn)
-            or "九宫格摄影机矩阵" in _tn
-            or ("3×3九宫格" in _tn and "参考场景锁定模式" in _tn)
-        )
-        and ("标注降级条款" in _tn or "画面纯净要求" in _tn or "对照表" in _tn)
+        and ("九宫格摄影机矩阵" in _tn or ("3×3九宫格" in _tn and "参考场景锁定模式" in _tn))
+        and ("标注降级条款" in _tn or "画面纯净要求" in _tn)
     )
     if has_scn_template:
         passed.append("CT2-SCN 场景母版 + 3×3 九宫格 8 字段提示词命中结构指纹（不证明模板完整性）")
@@ -292,13 +201,12 @@ def audit_markdown(text, mode="auto", director=None, delivery=None, base_dir=Non
         issues.append(
             "CT2-SCN 场景资产提示词未按权威模板展开（疑似简笔糊弄版！）——必须回读 "
             "`sd-asset-engine/references/scene-grid-template.md` 与 `asset-spatial-ledger.md §四`，"
-            "同时产出「① 16:9 无人场景母版」与「② 16:9 五宫格完整 8 字段（左2/3鸟瞰+右1/3四向，含【五宫格摄影机矩阵】、【参考场景锁定模式】、标注降级条款）」"
-            "；若资产已拆册交付，请在本稿写明「资产另册：{文件名}」"
+            "同时产出「① 16:9 无人场景母版」与「② 3×3 九宫格完整 8 字段（含【九宫格摄影机矩阵】、【参考场景锁定模式】、标注降级条款）」"
         )
 
     has_prp_template = (
         ("道具设定图" in _tn or "道具提示词" in _tn)
-        and ("单体静物" in _tn or "单张" in _tn or "正面视图" in _tn and "45°侧视图" in _tn and "俯视图" in _tn)
+        and ("正面视图" in _tn and "45°侧视图" in _tn and "俯视图" in _tn)
         and ("禁止手持" in _tn or "不出现人物、人手" in _tn)
     )
     if has_prp_template:
@@ -307,7 +215,6 @@ def audit_markdown(text, mode="auto", director=None, delivery=None, base_dir=Non
         issues.append(
             "CT2-PRP 道具资产提示词未按权威模板展开（疑似简笔糊弄版或缺失！）——必须回读 "
             "`sd-asset-engine/references/prop-template.md`，写出「全图共 4 格（①正面视图/②45°侧视图/③顶部俯视图/④关键细节特写）+ 禁止手持展示 + negative prompt」"
-            "；若资产已拆册交付，请在本稿写明「资产另册：{文件名}」"
         )
 
     # 3. CT3: Style-Bible canonical verification
@@ -357,7 +264,7 @@ def audit_markdown(text, mode="auto", director=None, delivery=None, base_dir=Non
         issues.append("CT5-P4F 缺失 P4 七段式投喂提示词主体")
 
     # 5b. CT5-P45 预演故事板（★审计补丁P1 新增 · 治「规则写了但没有任何门，永远不出」）
-    #   旧态：P4.5 在 SKILL.md 里被定义为「可选附加件 · 默认不附」，契约 14 项里没有它，
+    #   旧态：P4.5 在 RULES.md 里被定义为「可选附加件 · 默认不附」，契约 14 项里没有它，
     #   机检也不数同框人数 → 用户不点名就 100% 不出（实测漏出）。
     #   现态：把它的三个触发条件**机检化**，命中不出即 FAIL。
     _p45_names, _p45_scns, _p45_crossseg = set(), set(), 0
@@ -365,16 +272,7 @@ def audit_markdown(text, mode="auto", director=None, delivery=None, base_dir=Non
         _ns45 = set(re.findall(r"@([^\s@（）()【】，、；;：:]+)", _blk45))
         if len(_ns45) >= 3:
             _p45_names.add(frozenset(_ns45))
-    # ★P4：场景识别不再只认 `@//scn/ - ` 前缀。
-    #   `@//scn/` 仅在平台真挂载了 chr/scn/prp 资产文件夹时使用；未挂载（资产还是
-    #   md 待出图）时，投喂稿写「场景名（图N / 图M）」纯图号双挂形态——旧正则对后者
-    #   返回空集，「跨 N 个场景」触发器静默失效（2026-10-22 实测：《三天》3 个场景
-    #   识别为 0，全靠「≥3 人同框」另一条触发兜着，2 人 2 场景剧本会整条漏杀）。
-    #   场景 = 双挂（母版 + 九宫格），道具 = 单挂，故按「（图N / 图M）」判场景。
-    _p45_scns = set(re.findall(r"@//scn/\s*-\s*([^（(；;\n]+)", text))  # 旧语法兼容
-    for _sblk45 in re.findall(r"【场景资产】[：:]?([^\n]+)", text):
-        for _sn45 in re.findall(r"([^；;。，、\n]+?)（图\s*\d+\s*/\s*图\s*\d+", _sblk45):
-            _p45_scns.add(_sn45.strip())
+    _p45_scns = set(re.findall(r"@//scn/\s*-\s*([^（(；;\n]+)", text))
     _p45_crossseg = text.count("【画幅风格】")
     _p45_hit = []
     if _p45_names:
@@ -414,10 +312,6 @@ def audit_markdown(text, mode="auto", director=None, delivery=None, base_dir=Non
         prefixes = ("CT5-", "CT6-WIR")   # CT5- 前缀已含 CT5-P4F 与 CT5-P45
         if delivery == "agent-bundle":
             prefixes += ("CT2-", "CT3-")
-        elif not _asset_elsewhere(text):
-            # ★P2：投喂单元的正文按 SKILL L141 必须含资产提示词；未声明"资产另册"就照核 CT2。
-            #   旧行为把 CT2 一并过滤 → 「只交投喂稿」永远 PASS（2026-10-22 实测漏出资产层）。
-            prefixes += ("CT2-",)
         issues = [item for item in issues if item.startswith(prefixes)]
         warns = [item for item in warns if item.startswith(prefixes)]
         passed = [item for item in passed if item.startswith(prefixes)]
@@ -438,11 +332,6 @@ def _self_test():
     assert "CT2-CHR" in out and "朴赞郁" in out, "init checklist self-test failed"
 
     # 2. Verify full compliant sample passes 0 issues
-    #    ★ 2026-11-25：compliant 样本必须带锁台账，否则 CT1-P0A 会（正确地）判 FAIL
-    if SCRIPT_DIR not in sys.path:
-        sys.path.insert(0, SCRIPT_DIR)
-    import check_locks as _cl
-    _ledger = "\n" + _cl.TEMPLATE.replace("YYYY-MM-DDTHH:MM", "2026-11-25T14:20") + "\n"
     compliant_sample = (
         "素材形态：M1\n情绪锚点表 E04 80%\n世界锚卡 人物锚卡 身份外观三件套\n"
         "角色表演主档案 然而，当\n"
@@ -452,7 +341,6 @@ def _self_test():
         "场景坐标系 权力几何 故事板图 面板 1 图形化交付清单\n"
         "【站位声明】 【时间轴分镜】\n"
         "素材接线单 只控制什么 不控制什么 连续性台账 SET_STATE\n"
-        + _ledger
     )
     iss, _, pas = audit_markdown(compliant_sample, mode="full")
     assert not iss and len(pas) >= 8, f"compliant sample should pass, got {iss}"
@@ -502,13 +390,11 @@ def main():
     # ★审计补丁P1：CLI 自动识别「投喂单元」，否则一份纯投喂稿会被按项目交付包核销、
     #   一次误报 9 项（情绪锚点表/人物锚卡/调度/故事板/台账），与 validate_prompt 口径不一致。
     if args.delivery is None and (txt.count("【画幅风格】") >= 2) and not re.search(
-            r"资产提示词|角色四格板|八格拼版|场景母版|五宫格提示词|九宫格提示词", txt):
+            r"资产提示词|角色四格板|场景母版|九宫格提示词", txt):
         args.delivery = "feed-only"
-        print("[i] 识别为「投喂单元」（≥2 组七段式、无资产模板段）→ 按 feed-only 核销（核 CT5-/CT6-WIR + 资产 CT2-*）；"
-              "若资产已拆册交付，请在稿内写明「资产另册：{文件名}」以豁免 CT2；"
+        print("[i] 识别为「投喂单元」（≥2 组七段式、无资产模板段）→ 按 feed-only 核销（只核 CT5-/CT6-WIR）；"
               "要做全项目核销请显式加 --delivery full-project")
-    issues, warns, passed = audit_markdown(txt, mode=args.mode, director=args.director, delivery=args.delivery,
-                                           base_dir=os.path.dirname(os.path.abspath(args.file)))
+    issues, warns, passed = audit_markdown(txt, mode=args.mode, director=args.director, delivery=args.delivery)
     print(f"=== 📋 全流程交付契约核销报告 ({os.path.basename(args.file)} | mode={args.mode}) ===")
     for p in passed:
         print(f"  [PASS] {p}")

@@ -56,12 +56,12 @@
   - 遇到长篇剧本时，自动启用分集分块处理（Chunking），单次响应控制在 2000 Tokens 以内，避免豆包对话上下文截断。
 
 ### 3. OpenClaw 平台适配
-- **标准 Skill 规范**：完整保留 `SKILL.md`、`references/` 规则库与 `scripts/` 校验脚本；
+- **标准 Skill 规范**：完整保留 `RULES.md`、`references/` 规则库与 `scripts/` 校验脚本；
 - **命令行快速安装**：支持 `openclaw skills install ./short-drama-director --as short-drama-director` 一键部署。
 
 ### 4. Dify / FastGPT / 通用大模型适配
 - **免依赖单文件 Prompt 模式**：
-  - 用户输入 `导出全量 Prompt` 或直接复制 `SKILL.md` 时，自动内嵌核心规则摘要，无需本地读取 references 子文件即可独立运行。
+  - 用户输入 `导出全量 Prompt` 或直接复制 `RULES.md` 时，自动内嵌核心规则摘要，无需本地读取 references 子文件即可独立运行。
 
 ---
 
@@ -72,5 +72,5 @@
 - `/剧组产出册`：输出标准化 Markdown 台账（兼容 WorkBuddy 挂载）
 - `/情绪曲线`：输出 12 节拍张力分析（支持豆包 JSON 与图片绘制）
 - `/顶视图`：输出机位调度与 180° 轴线方案
-- `/生成视频提示词`：输出 Seedance 2.5 / 2.0 解耦提示词
+- `/生成视频提示词`：输出 Seedance 2.5 / 2.0 解耦提示词（🗄️ 即梦为次选/历史兼容）
 - `/导出工作流参数`：输出豆包工作流 / API 标准 JSON 载荷

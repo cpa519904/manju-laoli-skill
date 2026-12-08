@@ -60,7 +60,7 @@
 
 ## 四、 与各模块联动方式
 
-- `SKILL.md`：核心法则第 10 条引用本文件；
+- `RULES.md`：核心法则第 10 条引用本文件；
 - `seedance-render-engine.md` / `model-adapters.md` / `comfyui-canvas-automation.md`：生成时先读本文件锁定画幅再套模板；
 - `camera-specs-15rules.md` / `sd-combat-engine`（打戏构图）：构图建议按本文件横/竖两套切换；
 - `quality-gate-review.md`：P0 门禁新增"画幅一致性"检查项。
